@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Coin Smith — PSBT Transaction Builder</title>
+  <meta name="description"
+    content="A safe PSBT transaction builder that selects coins, constructs unsigned Bitcoin transactions, and exports BIP-174 PSBTs with visual reports.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet">
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --white: #ffffff;
+      --off-white: #fafafa;
+      --light-gray: #f0f0f0;
+      --mid-gray: #e0e0e0;
+      --border: #d4d4d4;
+      --text: #111111;
+      --text-secondary: #666666;
+      --text-muted: #999999;
+      --black: #111111;
+      --green: #22c55e;
+      --red: #ef4444;
+      --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+    }
+
+    html {
+      font-size: 15px;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: var(--font);
+      background: var(--white);
+      color: var(--text);
+      line-height: 1.65;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 0 32px;
+    }
+
+    /* ─── Header ─────────────────────────────────────────────── */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 40px 0 32px;
+      border-bottom: 1px solid var(--black);
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--black);
+      color: var(--white);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .header h1 {
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+    }
+
+    .header-tag {
+      font-size: 0.65rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      padding: 3px 10px;
+      border-radius: 3px;
+    }
+
+    /* ─── Section labels ─────────────────────────────────────── */
+    .section-label {
+      font-size: 0.65rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-label::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--mid-gray);
+    }
+
+    /* ─── Input panel ────────────────────────────────────────── */
+    .input-panel {
+      padding: 40px 0 0;
+    }
+
+    .editor-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      gap: 12px;
+    }
+
+    .preset-select {
+      font-family: var(--font);
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--white);
+      color: var(--text-secondary);
+      cursor: pointer;
+      outline: none;
+      transition: border-color 0.15s;
+      min-width: 200px;
+    }
+
+    .preset-select:hover {
+      border-color: var(--black);
+    }
+
+    .preset-select:focus {
+      border-color: var(--black);
+    }
+
+    .editor-hint {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+
+    .json-editor {
+      width: 100%;
+      min-height: 280px;
+      max-height: 500px;
+      padding: 18px 20px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      line-height: 1.7;
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      background: var(--off-white);
+      color: var(--text);
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.15s;
+      tab-size: 2;
+    }
+
+    .json-editor:focus {
+      border-color: var(--black);
+    }
+
+    .json-editor.invalid {
+      border-color: var(--red);
+    }
+
+    .json-editor.valid {
+      border-color: var(--green);
+    }
+
+    .editor-status {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 8px;
+      min-height: 20px;
+    }
+
+    .status-msg {
+      font-size: 0.68rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .status-msg.ok {
+      color: var(--green);
+    }
+
+    .status-msg.err {
+      color: var(--red);
+    }
+
+    .char-count {
+      font-size: 0.62rem;
+      color: var(--text-muted);
+      font-family: var(--mono);
+    }
+
+    .action-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 16px;
+      padding-bottom: 40px;
+      border-bottom: 1px solid var(--mid-gray);
+    }
+
+    .btn-build {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 32px;
+      background: var(--black);
+      color: var(--white);
+      font-weight: 600;
+      font-size: 0.82rem;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .btn-build:hover {
+      opacity: 0.85;
+    }
+
+    .btn-build:active {
+      transform: scale(0.98);
+    }
+
+    .btn-build:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+
+    .btn-build .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      display: none;
+      animation: spin 0.6s linear infinite;
+    }
+
+    .btn-build.loading .spinner {
+      display: block;
+    }
+
+    .btn-build.loading .btn-text {
+      display: none;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .btn-clear {
+      padding: 9px 20px;
+      background: none;
+      color: var(--text-muted);
+      font-weight: 500;
+      font-size: 0.78rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .btn-clear:hover {
+      border-color: var(--black);
+      color: var(--text);
+    }
+
+    .btn-format {
+      padding: 9px 20px;
+      background: none;
+      color: var(--text-muted);
+      font-weight: 500;
+      font-size: 0.78rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .btn-format:hover {
+      border-color: var(--black);
+      color: var(--text);
+    }
+
+    /* ─── Results ─────────────────────────────────────────────── */
+    #results {
+      display: none;
+      padding: 40px 0 20px;
+    }
+
+    #results.visible {
+      display: block;
+      animation: fadeIn 0.4s ease;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+      }
+
+      to {
+        opacity: 1;
+      }
+    }
+
+    /* Stats */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border: 1px solid var(--black);
+      border-radius: 8px;
+      overflow: hidden;
+      margin-bottom: 32px;
+    }
+
+    .stat-cell {
+      padding: 20px 24px;
+      border-right: 1px solid var(--mid-gray);
+    }
+
+    .stat-cell:last-child {
+      border-right: none;
+    }
+
+    .stat-cell.highlight {
+      background: var(--black);
+      color: var(--white);
+    }
+
+    .stat-cell.highlight .stat-small {
+      color: rgba(255, 255, 255, 0.5);
+    }
+
+    .stat-cell.highlight .stat-sub {
+      color: rgba(255, 255, 255, 0.4);
+    }
+
+    .stat-small {
+      font-size: 0.62rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .stat-big {
+      font-size: 1.5rem;
+      font-weight: 700;
+      font-family: var(--mono);
+      letter-spacing: -0.03em;
+    }
+
+    .stat-sub {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Transaction IO */
+    .tx-grid {
+      display: grid;
+      grid-template-columns: 1fr 40px 1fr;
+      gap: 0;
+      margin-bottom: 32px;
+    }
+
+    .tx-col {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .tx-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      font-size: 1.4rem;
+    }
+
+    .col-label {
+      font-size: 0.62rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .col-label .num {
+      background: var(--light-gray);
+      padding: 1px 7px;
+      border-radius: 3px;
+      font-size: 0.62rem;
+      color: var(--text-secondary);
+    }
+
+    .io-card {
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      transition: border-color 0.15s;
+    }
+
+    .io-card:hover {
+      border-color: var(--black);
+    }
+
+    .io-card.input-card {
+      border-left: 3px solid var(--black);
+    }
+
+    .io-card.output-card {
+      border-left: 3px solid var(--text-muted);
+    }
+
+    .io-card.change-card {
+      border-left: 3px solid var(--black);
+      background: var(--off-white);
+    }
+
+    .io-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+
+    .io-type {
+      font-size: 0.6rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 2px 7px;
+      border-radius: 3px;
+      background: var(--light-gray);
+      color: var(--text-secondary);
+    }
+
+    .io-value {
+      font-family: var(--mono);
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+
+    .io-addr {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 300px;
+    }
+
+    .change-tag {
+      display: inline-block;
+      font-size: 0.58rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 2px 7px;
+      border-radius: 3px;
+      background: var(--black);
+      color: var(--white);
+      margin-top: 4px;
+    }
+
+    /* Meta pills */
+    .meta-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.75rem;
+    }
+
+    .meta-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+
+    .meta-dot.on {
+      background: var(--black);
+    }
+
+    .meta-dot.off {
+      background: var(--mid-gray);
+    }
+
+    .meta-label {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .meta-value {
+      color: var(--text);
+      font-weight: 700;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+    }
+
+    /* Warnings */
+    .warnings-section {
+      margin-bottom: 24px;
+    }
+
+    .warning-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.78rem;
+      margin-bottom: 6px;
+      border-left: 3px solid var(--black);
+    }
+
+    .warning-code {
+      font-weight: 700;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+    }
+
+    .warning-desc {
+      color: var(--text-secondary);
+    }
+
+    /* PSBT */
+    .psbt-block {
+      background: var(--off-white);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      word-break: break-all;
+      color: var(--text-secondary);
+      max-height: 100px;
+      overflow-y: auto;
+      line-height: 1.8;
+      position: relative;
+      margin-bottom: 24px;
+    }
+
+    .btn-copy {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      padding: 3px 10px;
+      font-size: 0.62rem;
+      font-weight: 600;
+      background: var(--white);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .btn-copy:hover {
+      border-color: var(--black);
+      color: var(--black);
+    }
+
+    /* JSON toggle */
+    .json-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 6px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: none;
+      transition: all 0.15s;
+    }
+
+    .json-toggle:hover {
+      border-color: var(--black);
+      color: var(--text);
+    }
+
+    .json-raw {
+      display: none;
+      margin-top: 12px;
+      background: var(--off-white);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px;
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      color: var(--text-secondary);
+      max-height: 350px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .json-raw.visible {
+      display: block;
+    }
+
+    /* Error */
+    .error-box {
+      border: 1px solid var(--black);
+      border-radius: 6px;
+      padding: 20px 24px;
+      margin-top: 16px;
+      display: none;
+      border-left: 4px solid var(--black);
+    }
+
+    .error-box.visible {
+      display: block;
+    }
+
+    .error-box h3 {
+      font-size: 0.85rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .error-box p {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    /* Footer */
+    .footer {
+      text-align: center;
+      padding: 48px 0 32px;
+      color: var(--text-muted);
+      font-size: 0.68rem;
+      border-top: 1px solid var(--mid-gray);
+      margin-top: 48px;
+      letter-spacing: 0.02em;
+    }
+
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--mid-gray);
+      border-radius: 2px;
+    }
+
+    @media (max-width: 700px) {
+      .stats-row {
+        grid-template-columns: 1fr;
+      }
+
+      .stat-cell {
+        border-right: none;
+        border-bottom: 1px solid var(--mid-gray);
+      }
+
+      .stat-cell:last-child {
+        border-bottom: none;
+      }
+
+      .tx-grid {
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+
+      .tx-arrow {
+        transform: rotate(90deg);
+      }
+
+      .editor-bar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-left">
+        <div class="logo">₿</div>
+        <h1>Coin Smith</h1>
+      </div>
+      <div class="header-tag">BIP-174</div>
+    </header>
+
+    <!-- Input Panel -->
+    <div class="input-panel">
+      <div class="section-label">Fixture JSON</div>
+
+      <div class="editor-bar">
+        <select class="preset-select" id="presetSelect">
+          <option value="">— load a preset —</option>
+        </select>
+        <span class="editor-hint">Paste any fixture JSON below</span>
+      </div>
+
+      <textarea class="json-editor" id="jsonEditor" spellcheck="false" placeholder='{
+  "network": "mainnet",
+  "utxos": [ ... ],
+  "payments": [ ... ],
+  "change": { ... },
+  "fee_rate_sat_vb": 5
+}'></textarea>
+
+      <div class="editor-status">
+        <span class="status-msg" id="statusMsg"></span>
+        <span class="char-count" id="charCount">0 chars</span>
+      </div>
+
+      <div class="action-row">
+        <button class="btn-build" id="buildBtn" disabled>
+          <span class="spinner"></span>
+          <span class="btn-text">Build PSBT →</span>
+        </button>
+        <button class="btn-format" id="formatBtn">Format</button>
+        <button class="btn-clear" id="clearBtn">Clear</button>
+      </div>
+    </div>
+
+    <!-- Error -->
+    <div class="error-box" id="errorDisplay">
+      <h3 id="errorCode">Error</h3>
+      <p id="errorMessage"></p>
+    </div>
+
+    <!-- Results -->
+    <div id="results">
+      <div class="section-label">Overview</div>
+      <div class="stats-row" id="statsRow"></div>
+
+      <div class="section-label">Transaction</div>
+      <div class="tx-grid">
+        <div class="tx-col" id="inputsCol"></div>
+        <div class="tx-arrow">→</div>
+        <div class="tx-col" id="outputsCol"></div>
+      </div>
+
+      <div class="section-label">Signals</div>
+      <div class="meta-row" id="metaRow"></div>
+
+      <div class="warnings-section" id="warningsSection" style="display:none">
+        <div class="section-label">Warnings</div>
+        <div id="warningsList"></div>
+      </div>
+
+      <div class="section-label">PSBT Output</div>
+      <div class="psbt-block" id="psbtBlock">
+        <button class="btn-copy" onclick="copyPsbt()">Copy</button>
+        <span id="psbtText"></span>
+      </div>
+
+      <button class="json-toggle" onclick="toggleJson()">{ } Raw JSON</button>
+      <pre class="json-raw" id="jsonRaw"></pre>
+    </div>
+
+    <footer class="footer">
+      Coin Smith · Safe PSBT Transaction Builder · BIP-174 Compliant
+    </footer>
+  </div>
+
+  <script>
+    const editor = document.getElementById('jsonEditor');
+    const buildBtn = document.getElementById('buildBtn');
+    const statusMsg = document.getElementById('statusMsg');
+    const charCount = document.getElementById('charCount');
+    const presetSelect = document.getElementById('presetSelect');
+
+    // ─── Live validation ────────────────────────────────────────
+    editor.addEventListener('input', validateEditor);
+
+    function validateEditor() {
+      const val = editor.value.trim();
+      charCount.textContent = val.length + ' chars';
+
+      if (!val) {
+        editor.className = 'json-editor';
+        statusMsg.className = 'status-msg';
+        statusMsg.textContent = '';
+        buildBtn.disabled = true;
+        return;
+      }
+
+      try {
+        const obj = JSON.parse(val);
+        if (typeof obj !== 'object' || Array.isArray(obj)) throw new Error('Must be an object');
+        editor.className = 'json-editor valid';
+        statusMsg.className = 'status-msg ok';
+        statusMsg.textContent = '✓ Valid JSON';
+        buildBtn.disabled = false;
+      } catch (e) {
+        editor.className = 'json-editor invalid';
+        statusMsg.className = 'status-msg err';
+        statusMsg.textContent = '✗ ' + e.message;
+        buildBtn.disabled = true;
+      }
+    }
+
+    // ─── Tab key support in textarea ────────────────────────────
+    editor.addEventListener('keydown', e => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.value = editor.value.substring(0, start) + '  ' + editor.value.substring(end);
+        editor.selectionStart = editor.selectionEnd = start + 2;
+      }
+    });
+
+    // ─── Load presets ───────────────────────────────────────────
+    async function loadPresets() {
+      try {
+        const res = await fetch('/api/fixtures');
+        const data = await res.json();
+        if (!data.ok) return;
+        data.fixtures.forEach(f => {
+          const opt = document.createElement('option');
+          opt.value = f.name;
+          opt.textContent = f.name.replace(/_/g, ' ');
+          presetSelect.appendChild(opt);
+        });
+      } catch (e) { console.error(e); }
+    }
+
+    presetSelect.addEventListener('change', async () => {
+      const name = presetSelect.value;
+      if (!name) return;
+      try {
+        const res = await fetch('/api/fixture/' + name);
+        const data = await res.json();
+        editor.value = JSON.stringify(data, null, 2);
+        validateEditor();
+      } catch (e) { console.error(e); }
+    });
+
+    // ─── Format button ──────────────────────────────────────────
+    document.getElementById('formatBtn').addEventListener('click', () => {
+      try {
+        const obj = JSON.parse(editor.value);
+        editor.value = JSON.stringify(obj, null, 2);
+        validateEditor();
+      } catch (e) { /* already shows error */ }
+    });
+
+    // ─── Clear button ───────────────────────────────────────────
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      editor.value = '';
+      presetSelect.value = '';
+      validateEditor();
+      document.getElementById('results').classList.remove('visible');
+      hideError();
+    });
+
+    // ─── Build ──────────────────────────────────────────────────
+    buildBtn.addEventListener('click', buildPsbt);
+    async function buildPsbt() {
+      let fixture;
+      try {
+        fixture = JSON.parse(editor.value);
+      } catch (e) { showError('PARSE_ERROR', e.message); return; }
+
+      buildBtn.classList.add('loading'); buildBtn.disabled = true;
+      hideError();
+      document.getElementById('results').classList.remove('visible');
+
+      try {
+        const res = await fetch('/api/build', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(fixture),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          showError(data.error?.code || 'ERROR', data.error?.message || 'Unknown error');
+          return;
+        }
+        renderResults(data);
+      } catch (e) { showError('NETWORK_ERROR', e.message); }
+      finally { buildBtn.classList.remove('loading'); buildBtn.disabled = false; }
+    }
+
+    // ─── Render ─────────────────────────────────────────────────
+    function renderResults(r) {
+      const totalIn = r.selected_inputs.reduce((s, i) => s + i.value_sats, 0);
+      const totalOut = r.outputs.reduce((s, o) => s + o.value_sats, 0);
+
+      document.getElementById('statsRow').innerHTML = `
+        <div class="stat-cell">
+          <div class="stat-small">Input</div>
+          <div class="stat-big">${fmt(totalIn)}</div>
+          <div class="stat-sub">${r.selected_inputs.length} UTXO${r.selected_inputs.length > 1 ? 's' : ''}</div>
+        </div>
+        <div class="stat-cell highlight">
+          <div class="stat-small">Fee</div>
+          <div class="stat-big">${fmt(r.fee_sats)}</div>
+          <div class="stat-sub">${r.fee_rate_sat_vb} sat/vB · ${r.vbytes} vB</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-small">Output</div>
+          <div class="stat-big">${fmt(totalOut)}</div>
+          <div class="stat-sub">${r.outputs.length} output${r.outputs.length > 1 ? 's' : ''} · ${r.change_index !== null ? 'change #' + r.change_index : 'no change'}</div>
+        </div>
+      `;
+
+      const inCol = document.getElementById('inputsCol');
+      inCol.innerHTML = `<div class="col-label">Inputs <span class="num">${r.selected_inputs.length}</span></div>`;
+      r.selected_inputs.forEach(inp => {
+        const d = document.createElement('div');
+        d.className = 'io-card input-card';
+        d.innerHTML = `
+          <div class="io-top">
+            <span class="io-type">${inp.script_type}</span>
+            <span class="io-value">${fmt(inp.value_sats)}</span>
+          </div>
+          <div class="io-addr" title="${inp.txid}:${inp.vout}">${inp.txid.slice(0, 12)}…:${inp.vout}</div>
+        `;
+        inCol.appendChild(d);
+      });
+
+      const outCol = document.getElementById('outputsCol');
+      outCol.innerHTML = `<div class="col-label">Outputs <span class="num">${r.outputs.length}</span></div>`;
+      r.outputs.forEach(out => {
+        const d = document.createElement('div');
+        d.className = 'io-card ' + (out.is_change ? 'change-card' : 'output-card');
+        d.innerHTML = `
+          <div class="io-top">
+            <span class="io-type">${out.script_type}</span>
+            <span class="io-value">${fmt(out.value_sats)}</span>
+          </div>
+          ${out.is_change ? '<span class="change-tag">↩ change</span>' : ''}
+          ${out.address ? '<div class="io-addr">' + out.address + '</div>' : ''}
+        `;
+        outCol.appendChild(d);
+      });
+
+      document.getElementById('metaRow').innerHTML = `
+        <div class="meta-pill">
+          <div class="meta-dot ${r.rbf_signaling ? 'on' : 'off'}"></div>
+          <span class="meta-label">RBF</span>
+          <span class="meta-value">${r.rbf_signaling ? 'On' : 'Off'}</span>
+        </div>
+        <div class="meta-pill">
+          <div class="meta-dot ${r.locktime > 0 ? 'on' : 'off'}"></div>
+          <span class="meta-label">Locktime</span>
+          <span class="meta-value">${r.locktime > 0 ? r.locktime.toLocaleString() : '0'}</span>
+        </div>
+        <div class="meta-pill">
+          <span class="meta-label">Type</span>
+          <span class="meta-value">${r.locktime_type}</span>
+        </div>
+        <div class="meta-pill">
+          <span class="meta-label">Strategy</span>
+          <span class="meta-value">${r.strategy}</span>
+        </div>
+        <div class="meta-pill">
+          <span class="meta-label">Network</span>
+          <span class="meta-value">${r.network}</span>
+        </div>
+      `;
+
+      const ws = document.getElementById('warningsSection');
+      const wl = document.getElementById('warningsList');
+      if (r.warnings && r.warnings.length > 0) {
+        ws.style.display = 'block'; wl.innerHTML = '';
+        const desc = {
+          HIGH_FEE: 'Fee exceeds safety threshold',
+          SEND_ALL: 'No change — leftover absorbed as fee',
+          DUST_CHANGE: 'Change below dust limit (546 sat)',
+          RBF_SIGNALING: 'Transaction signals Replace-By-Fee',
+        };
+        r.warnings.forEach(w => {
+          const d = document.createElement('div');
+          d.className = 'warning-row';
+          d.innerHTML = `<span class="warning-code">${w.code}</span><span class="warning-desc">${desc[w.code] || w.code}</span>`;
+          wl.appendChild(d);
+        });
+      } else { ws.style.display = 'none'; }
+
+      document.getElementById('psbtText').textContent = r.psbt_base64;
+      document.getElementById('jsonRaw').textContent = JSON.stringify(r, null, 2);
+      document.getElementById('results').classList.add('visible');
+      document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    // ─── Helpers ────────────────────────────────────────────────
+    function fmt(n) { return n.toLocaleString(); }
+    function showError(code, msg) {
+      document.getElementById('errorCode').textContent = code;
+      document.getElementById('errorMessage').textContent = msg;
+      document.getElementById('errorDisplay').classList.add('visible');
+    }
+    function hideError() { document.getElementById('errorDisplay').classList.remove('visible'); }
+    function copyPsbt() {
+      navigator.clipboard.writeText(document.getElementById('psbtText').textContent).then(() => {
+        const b = document.querySelector('.btn-copy');
+        b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1200);
+      });
+    }
+    function toggleJson() { document.getElementById('jsonRaw').classList.toggle('visible'); }
+
+    loadPresets();
+  </script>
+</body>
+
+</html>

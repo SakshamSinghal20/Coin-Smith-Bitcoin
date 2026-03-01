@@ -19,23 +19,29 @@ set -euo pipefail
 # to the output file and exits 1.
 ###############################################################################
 
-error_json() {
-  local code="$1"
-  local message="$2"
-  printf '{"ok":false,"error":{"code":"%s","message":"%s"}}\n' "$code" "$message"
-}
+# Resolve Python binary
+PYTHON=""
+for candidate in python3 python; do
+  if command -v "$candidate" &>/dev/null; then
+    PYTHON="$candidate"
+    break
+  fi
+done
+
+if [[ -z "$PYTHON" ]]; then
+  echo '{"ok":false,"error":{"code":"NO_PYTHON","message":"Python not found"}}' >&2
+  exit 1
+fi
 
 if [[ $# -lt 1 ]]; then
-  error_json "INVALID_ARGS" "Usage: cli.sh <fixture.json>"
-  echo "Error: No fixture file provided" >&2
+  echo '{"ok":false,"error":{"code":"INVALID_ARGS","message":"Usage: cli.sh <fixture.json>"}}' >&2
   exit 1
 fi
 
 FIXTURE="$1"
 
 if [[ ! -f "$FIXTURE" ]]; then
-  error_json "FILE_NOT_FOUND" "Fixture file not found: $FIXTURE"
-  echo "Error: Fixture file not found: $FIXTURE" >&2
+  echo '{"ok":false,"error":{"code":"FILE_NOT_FOUND","message":"Fixture file not found: '"$FIXTURE"'"}}' >&2
   exit 1
 fi
 
@@ -47,22 +53,7 @@ mkdir -p out
 FIXTURE_NAME="$(basename "$FIXTURE")"
 OUTPUT_FILE="out/$FIXTURE_NAME"
 
-# TODO: Implement your PSBT builder here
-#   1. Read fixture JSON (network, utxos, payments, change, fee_rate_sat_vb, rbf, locktime, …)
-#   2. Validate inputs defensively (reject malformed fixtures with structured errors)
-#   3. Select coins (UTXOs) to cover payments + estimated fee
-#   4. Determine change output (skip if dust; handle fee/change interaction)
-#   5. Set nSequence and nLockTime per RBF / locktime rules
-#   6. Build unsigned PSBT (BIP-174) with witness_utxo / non_witness_utxo metadata
-#   7. Emit warnings (HIGH_FEE, DUST_CHANGE, SEND_ALL, RBF_SIGNALING, …)
-#   8. Write JSON report to $OUTPUT_FILE
-#
-# Example:
-#   python builder.py "$FIXTURE" "$OUTPUT_FILE"
-#   node builder.js "$FIXTURE" "$OUTPUT_FILE"
-#   cargo run -- "$FIXTURE" "$OUTPUT_FILE"
-
-ERROR_OUTPUT=$(error_json "NOT_IMPLEMENTED" "PSBT builder is not yet implemented")
-echo "$ERROR_OUTPUT" > "$OUTPUT_FILE"
-echo "Error: PSBT builder is not yet implemented" >&2
-exit 1
+# Run the Python PSBT builder
+# builder.py writes the report to OUTPUT_FILE and exits 0 on success, 1 on error.
+# Logs go to stderr; the report goes to the output file.
+"$PYTHON" builder.py "$FIXTURE" "$OUTPUT_FILE"
