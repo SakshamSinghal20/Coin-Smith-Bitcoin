@@ -194,8 +194,17 @@ def validate_fixture(fixture):
     if not isinstance(fee_rate, (int, float)) or fee_rate <= 0:
         errors.append("fee_rate_sat_vb must be a positive number")
 
+    # ── Locktime (optional) ──
+    if "locktime" in fixture:
+        locktime = fixture["locktime"]
+        if not isinstance(locktime, int) or isinstance(locktime, bool):
+            errors.append("locktime must be an integer")
+        elif locktime < 0:
+            errors.append("locktime must be a non-negative integer")
+
     if errors:
         raise FixtureError("INVALID_FIXTURE", "; ".join(errors))
+
 
 
 # ─── Vbytes Estimation ──────────────────────────────────────────────────────
