@@ -33,11 +33,6 @@ if [[ -z "$PYTHON" ]]; then
   exit 1
 fi
 
-if [[ $# -lt 1 ]]; then
-  echo '{"ok":false,"error":{"code":"INVALID_ARGS","message":"Usage: cli.sh <fixture.json>"}}' >&2
-  exit 1
-fi
-
 FIXTURE="$1"
 
 if [[ ! -f "$FIXTURE" ]]; then

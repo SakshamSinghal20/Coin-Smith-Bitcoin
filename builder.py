@@ -61,6 +61,8 @@ SCRIPT_PRIORITY = {
     "p2wsh": 3, "p2pkh": 4, "p2sh": 5,
 }
 
+VALID_SCRIPT_TYPES = set(INPUT_VBYTES.keys())  # {"p2wpkh", "p2tr", "p2pkh", "p2sh-p2wpkh", "p2wsh", "p2sh"}
+
 
 # ─── Exceptions ──────────────────────────────────────────────────────────────
 
@@ -144,15 +146,26 @@ def validate_fixture(fixture):
                     bytes.fromhex(txid)
                 except ValueError:
                     errors.append(f"utxos[{i}].txid is not valid hex")
-        if "vout" in u and (not isinstance(u["vout"], int) or u["vout"] < 0):
+        if "vout" in u and (not isinstance(u["vout"], int) or isinstance(u["vout"], bool) or u["vout"] < 0):
             errors.append(f"utxos[{i}].vout must be a non-negative integer")
-        if "value_sats" in u and (not isinstance(u["value_sats"], int) or u["value_sats"] <= 0):
+        if "value_sats" in u and (not isinstance(u["value_sats"], int) or isinstance(u["value_sats"], bool) or u["value_sats"] <= 0):
             errors.append(f"utxos[{i}].value_sats must be a positive integer")
+        if "script_type" in u and u["script_type"] not in VALID_SCRIPT_TYPES:
+            errors.append(f"utxos[{i}].script_type '{u['script_type']}' is not a recognized script type")
         if "script_pubkey_hex" in u:
             try:
                 bytes.fromhex(u["script_pubkey_hex"])
             except (ValueError, TypeError):
                 errors.append(f"utxos[{i}].script_pubkey_hex is not valid hex")
+
+    # ── Duplicate UTXO check (same txid+vout) ──
+    seen_outpoints = set()
+    for i, u in enumerate(utxos):
+        if isinstance(u, dict) and "txid" in u and "vout" in u:
+            outpoint = (u["txid"], u["vout"])
+            if outpoint in seen_outpoints:
+                errors.append(f"utxos[{i}] is a duplicate outpoint ({u['txid'][:8]}...:{u['vout']})")
+            seen_outpoints.add(outpoint)
 
     # ── Payments ──
     payments = fixture.get("payments")
@@ -166,8 +179,12 @@ def validate_fixture(fixture):
         for field in ("value_sats", "script_pubkey_hex", "script_type"):
             if field not in p:
                 errors.append(f"payments[{i}] missing '{field}'")
-        if "value_sats" in p and (not isinstance(p["value_sats"], int) or p["value_sats"] <= 0):
+        if "value_sats" in p and (not isinstance(p["value_sats"], int) or isinstance(p["value_sats"], bool) or p["value_sats"] <= 0):
             errors.append(f"payments[{i}].value_sats must be a positive integer")
+        elif "value_sats" in p and p["value_sats"] < DUST_THRESHOLD:
+            errors.append(f"payments[{i}].value_sats ({p['value_sats']}) is below dust threshold ({DUST_THRESHOLD})")
+        if "script_type" in p and p["script_type"] not in VALID_SCRIPT_TYPES:
+            errors.append(f"payments[{i}].script_type '{p['script_type']}' is not a recognized script type")
         if "script_pubkey_hex" in p:
             try:
                 bytes.fromhex(p["script_pubkey_hex"])
@@ -186,12 +203,14 @@ def validate_fixture(fixture):
             bytes.fromhex(change["script_pubkey_hex"])
         except (ValueError, TypeError):
             errors.append("change.script_pubkey_hex is not valid hex")
+    if "script_type" in change and change["script_type"] not in VALID_SCRIPT_TYPES:
+        errors.append(f"change.script_type '{change['script_type']}' is not a recognized script type")
 
     # ── Fee rate ──
     fee_rate = fixture.get("fee_rate_sat_vb")
     if fee_rate is None:
         raise FixtureError("INVALID_FIXTURE", "Missing 'fee_rate_sat_vb'")
-    if not isinstance(fee_rate, (int, float)) or fee_rate <= 0:
+    if isinstance(fee_rate, bool) or not isinstance(fee_rate, (int, float)) or fee_rate <= 0:
         errors.append("fee_rate_sat_vb must be a positive number")
 
     # ── Locktime (optional) ──
@@ -201,6 +220,24 @@ def validate_fixture(fixture):
             errors.append("locktime must be an integer")
         elif locktime < 0:
             errors.append("locktime must be a non-negative integer")
+
+    # ── Current height (optional) ──
+    if "current_height" in fixture:
+        ch = fixture["current_height"]
+        if not isinstance(ch, int) or isinstance(ch, bool):
+            errors.append("current_height must be an integer")
+        elif ch < 0:
+            errors.append("current_height must be a non-negative integer")
+
+    # ── Policy (optional) ──
+    policy = fixture.get("policy")
+    if policy is not None:
+        if not isinstance(policy, dict):
+            errors.append("policy must be an object")
+        elif "max_inputs" in policy:
+            max_inp = policy["max_inputs"]
+            if not isinstance(max_inp, int) or isinstance(max_inp, bool) or max_inp < 1:
+                errors.append("policy.max_inputs must be a positive integer")
 
     if errors:
         raise FixtureError("INVALID_FIXTURE", "; ".join(errors))
@@ -364,7 +401,10 @@ def compute_sequence_and_locktime(fixture):
         else:
             n_locktime = 0
     else:
-        if has_locktime and locktime_val is not None and locktime_val != 0:
+        # Per spec: if locktime key is *present* in the fixture (regardless of
+        # value, including 0), nSequence must enable locktime (0xFFFFFFFE).
+        # Only fall through to FINAL when the key is entirely absent.
+        if has_locktime and locktime_val is not None:
             n_sequence = SEQUENCE_LOCKTIME          # Enable locktime, no RBF
             n_locktime = locktime_val
         else:
@@ -428,6 +468,31 @@ def _psbt_kv(key_type, key_data, value_data):
     return encode_varint(len(key)) + key + encode_varint(len(value_data)) + value_data
 
 
+def _build_p2sh_p2wpkh_redeem_script(script_pubkey_hex):
+    """
+    For P2SH-P2WPKH, derive the inner witness program (redeem script)
+    from the P2SH scriptPubKey.
+
+    P2SH scriptPubKey: OP_HASH160 <20-byte-hash> OP_EQUAL  (a914{hash}87)
+    The redeemScript for P2SH-P2WPKH is: OP_0 <20-byte-pubkey-hash>
+    which is 0x0014{pubkey_hash}.
+
+    Since we don't have the actual pubkey hash (we only have the script hash),
+    we store a standard 0014-prefixed 20-byte witness program.
+    The 20-byte hash from the P2SH scriptPubKey IS the hash of the redeemScript,
+    not the redeemScript itself. We need the actual redeemScript to include.
+
+    Practically, we can construct: 0014 + <20-byte-WPKH-pubkey-hash>
+    But we don't have the pubkey hash from the P2SH scriptPubKey alone.
+    We only have HASH160(redeemScript).
+
+    In real wallet software, the redeemScript is known.
+    For PSBT construction from fixture data, we don't have it.
+    Return None to indicate we can't compute it.
+    """
+    return None
+
+
 def build_psbt(selected_inputs, outputs_list, n_sequence, n_locktime):
     """
     Build a BIP-174 PSBT (version 0).
@@ -435,7 +500,8 @@ def build_psbt(selected_inputs, outputs_list, n_sequence, n_locktime):
     Structure:
       Magic: b'psbt\\xff'
       Global map:   key 0x00 = unsigned transaction
-      Per-input:    key 0x01 = witness_utxo (serialized prevout)
+      Per-input:    key 0x01 = witness_utxo (for segwit/wrapped-segwit inputs)
+                    key 0x04 = redeem_script (for P2SH-* inputs, if available)
       Per-output:   empty map
     """
     buf = BytesIO()
@@ -450,13 +516,29 @@ def build_psbt(selected_inputs, outputs_list, n_sequence, n_locktime):
 
     # ── Per-input sections ──
     for inp in selected_inputs:
+        script_type = inp.get("script_type", "p2wpkh")
+
         # witness_utxo (key 0x01): value(8 LE) + scriptPubKey(varint + bytes)
+        # Used for all segwit types (p2wpkh, p2tr, p2wsh, p2sh-p2wpkh)
+        # Also used for legacy types since we don't have the full prev tx
         wu = BytesIO()
         wu.write(struct.pack('<Q', inp["value_sats"]))
         spk = bytes.fromhex(inp["script_pubkey_hex"])
         wu.write(encode_varint(len(spk)))
         wu.write(spk)
         buf.write(_psbt_kv(0x01, b'', wu.getvalue()))
+
+        # redeem_script (key 0x04) for P2SH-P2WPKH inputs
+        # BIP-174 requires this for signers to identify the inner script
+        if script_type == "p2sh-p2wpkh":
+            # For P2SH-P2WPKH, the scriptPubKey is a914{hash160}87.
+            # The redeemScript is 0014{20-byte-pubkey-hash}.
+            # We can't derive the actual pubkey hash from the script hash,
+            # but if the input has a 'redeem_script_hex' field, use it.
+            redeem_hex = inp.get("redeem_script_hex")
+            if redeem_hex:
+                buf.write(_psbt_kv(0x04, b'', bytes.fromhex(redeem_hex)))
+
         buf.write(b'\x00')  # End input map
 
     # ── Per-output sections ──
