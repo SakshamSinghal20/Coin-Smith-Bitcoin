@@ -586,6 +586,8 @@ def build_transaction(fixture):
     fee_change = compute_fee(vb_raw_change, fee_rate)
     change_amount = input_sum - target_amount - fee_change
 
+    change_was_dust = False  # Track whether change existed but was below dust threshold
+
     if change_amount >= DUST_THRESHOLD:
         # ── Change output exists ──
         has_change = True
@@ -593,6 +595,8 @@ def build_transaction(fixture):
         vbytes = vbytes_change
     else:
         # ── No change (send-all) — all leftover goes to fee ──
+        # Record whether change was positive-but-dusty before zeroing it out
+        change_was_dust = 0 < change_amount < DUST_THRESHOLD
         has_change = False
         vb_raw_no = estimate_vbytes(selected_inputs, payments, False, change_type)
         vbytes_no = math.ceil(vb_raw_no)
@@ -646,7 +650,9 @@ def build_transaction(fixture):
     if fee_sats > 1_000_000 or actual_fee_rate > 200:
         warnings.append({"code": "HIGH_FEE"})
 
-    if has_change and change_amount < DUST_THRESHOLD:
+    if change_was_dust:
+        # Change was calculated but fell below the 546-sat dust threshold,
+        # so it was absorbed into the fee instead of creating a dust output.
         warnings.append({"code": "DUST_CHANGE"})
 
     if not has_change:
